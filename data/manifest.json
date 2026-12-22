@@ -1,0 +1,9 @@
+{
+  "bank-additional-full.csv": {
+    "url": "https://archive.ics.uci.edu/static/public/222/bank+marketing.zip",
+    "sha256": "74adfc578bf77a7ff4bb1ba4a9f8709d9e3c6907342959c2c8416847e0afb4d8",
+    "bytes": 5834924,
+    "rows": 41188,
+    "note": "inside bank-additional.zip in that archive; CC BY 4.0, not redistributed here"
+  }
+}

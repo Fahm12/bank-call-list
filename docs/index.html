@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who to call next — a call list that earns its keep</title>
+<style>
+  :root { --ink:#16202a; --muted:#5b6b7a; --line:#dde4ea; --bg:#f7f9fb; --accent:#1b5e8c;
+          --random:#9aa8b5; --rule:#c08a2e; --logistic:#1b5e8c; --boosting:#8c3b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  main { max-width:900px; margin:0 auto; padding:36px 20px 64px; }
+  h1 { font-size:1.75rem; line-height:1.25; margin:0 0 8px; }
+  .lede { color:var(--muted); margin:0 0 26px; max-width:64ch; }
+  .big { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin:0 0 26px; }
+  .big b { font-size:1.6rem; color:var(--accent); }
+  .big p { margin:6px 0 0; color:var(--muted); font-size:.95rem; }
+  .tabs { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 14px; }
+  .tabs button { font:inherit; font-size:.9rem; padding:7px 12px; border-radius:999px;
+                 border:1px solid var(--line); background:#fff; color:var(--muted); cursor:pointer; }
+  .tabs button[aria-selected="true"] { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px 20px; }
+  .viewlabel { color:var(--muted); font-size:.9rem; margin:0 0 14px; }
+  svg { width:100%; height:auto; display:block; }
+  .legend { display:flex; gap:16px; flex-wrap:wrap; font-size:.85rem; color:var(--muted); margin:10px 0 0; }
+  .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+  .slider { margin:18px 0 0; }
+  .slider input { width:100%; }
+  .slider label { font-size:.9rem; color:var(--muted); }
+  table { width:100%; border-collapse:collapse; margin:14px 0 0; font-size:.92rem; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
+  th { font-weight:600; color:var(--muted); font-size:.82rem; text-transform:uppercase; letter-spacing:.02em; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .best { color:var(--accent); font-weight:600; }
+  footer { margin:34px 0 0; color:var(--muted); font-size:.88rem; }
+  footer p { margin:0 0 10px; }
+  code { background:#eef2f6; padding:1px 5px; border-radius:4px; font-size:.9em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Who to call next</h1>
+  <p class="lede">A call centre has a limited number of calls and a long list. This ranks the list, and measures the ranking against calling in list order and against the oldest rule in the room: call the ones who said yes last time.</p>
+
+  <div class="big">
+    <b>Half the conversions in 31% of the calls</b>
+    <p>instead of 48% for calling in list order. Clients the bank had never spoken to before, in the last fifth of 41,188 real phone contacts. The rule of thumb takes 70%.</p>
+  </div>
+
+  <div class="tabs" role="tablist" id="tabs"></div>
+
+  <div class="panel">
+    <p class="viewlabel" id="viewlabel"></p>
+    <svg id="chart" viewBox="0 0 720 380" role="img" aria-label="Share of conversions captured against share of calls made"></svg>
+    <div class="legend" id="legend"></div>
+
+    <div class="slider">
+      <label for="budget">Calls made: <b id="budgetLabel">50%</b> of the list</label>
+      <input id="budget" type="range" min="1" max="100" value="50" step="1">
+    </div>
+
+    <table id="table">
+      <thead><tr><th>Strategy</th><th class="num">Conversions reached</th><th class="num">Per 1,000 calls</th><th class="num">Calls for half</th><th class="num">AUC</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <footer>
+    <p><b>How the numbers were made.</b> UCI Bank Marketing, 41,188 real contacts from a Portuguese bank, May 2008 to November 2010. The holdout is the last fifth of the rows in date order, never a random split. The model is a logistic regression on the client, the campaign and the macro columns, with the call-duration column removed: it is known only after the call, and keeping it lifts the same model from 0.80 to 0.95 AUC on a random split while making it useless.</p>
+    <p><b>What it is not.</b> This is response targeting, not uplift modelling. Uplift needs a control group that was deliberately not called, and this dataset has none: every row is someone the bank called. The repo says the same thing in the README, with the third finding: a gradient-boosted model collapses out of regime on the time split (AUC 0.60, a coin flip on cold clients) while the logistic one holds at 0.70.</p>
+    <p><code>github.com/Fahm12/bank-call-list</code> · <code>python -m src.pipeline</code> reproduces every number here.</p>
+  </footer>
+</main>
+
+<script>
+const ORDER = ["random", "rule_previous_success", "logistic", "boosting"];
+const NAME = {
+  random: "Call in list order",
+  rule_previous_success: "Call the ones who said yes last time",
+  logistic: "This model (logistic)",
+  boosting: "Gradient boosting, same features"
+};
+const COLOR = { random: "#9aa8b5", rule_previous_success: "#c08a2e", logistic: "#1b5e8c", boosting: "#8c3b6b" };
+const VIEW_LABEL = { cold_list: "Cold list", time_split: "Whole holdout", random_split: "Random split" };
+
+let data = null, view = "cold_list";
+
+function scale(value, min, max, lo, hi) { return lo + (value - min) / (max - min) * (hi - lo); }
+
+function drawChart() {
+  const v = data.views[view];
+  const svg = document.getElementById("chart");
+  const L = 52, R = 12, T = 12, B = 40;
+  const w = 720, h = 380;
+  const x = share => scale(share, 0, 1, L, w - R);
+  const y = share => scale(share, 0, 1, h - B, T);
+  let parts = [];
+  // grid + axes
+  for (let i = 0; i <= 4; i++) {
+    const gy = y(i / 4);
+    parts.push(`<line x1="${L}" y1="${gy}" x2="${w - R}" y2="${gy}" stroke="#e7edf2"/>`);
+    parts.push(`<text x="${L - 8}" y="${gy + 4}" text-anchor="end" font-size="11" fill="#5b6b7a">${i * 25}%</text>`);
+    const gx = x(i / 4);
+    parts.push(`<text x="${gx}" y="${h - B + 18}" text-anchor="middle" font-size="11" fill="#5b6b7a">${i * 25}%</text>`);
+  }
+  parts.push(`<text x="${(w) / 2}" y="${h - 6}" text-anchor="middle" font-size="12" fill="#5b6b7a">share of the list called</text>`);
+  parts.push(`<text x="14" y="${T + 4}" font-size="12" fill="#5b6b7a" transform="rotate(-90 14 ${T + 4})" text-anchor="end">share of conversions reached</text>`);
+  // diagonal reference
+  parts.push(`<line x1="${x(0)}" y1="${y(0)}" x2="${x(1)}" y2="${y(1)}" stroke="#c9d3dc" stroke-dasharray="4 4"/>`);
+  for (const key of ORDER) {
+    const pts = v.curves[key].map(p => `${x(p.share_called).toFixed(1)},${y(p.captured).toFixed(1)}`).join(" ");
+    parts.push(`<polyline points="${pts}" fill="none" stroke="${COLOR[key]}" stroke-width="${key === "logistic" ? 2.6 : 1.8}" ${key === "random" ? 'stroke-dasharray="5 4"' : ""}/>`);
+  }
+  const b = Number(document.getElementById("budget").value) / 100;
+  parts.push(`<line x1="${x(b)}" y1="${T}" x2="${x(b)}" y2="${h - B}" stroke="#16202a" stroke-width="1"/>`);
+  svg.innerHTML = parts.join("");
+}
+
+function update() {
+  const v = data.views[view];
+  document.getElementById("viewlabel").textContent =
+    `${v.label} — ${v.rows.toLocaleString()} contacts, ${(v.conversion_rate * 100).toFixed(1)}% said yes.`;
+  const share = Number(document.getElementById("budget").value) / 100;
+  document.getElementById("budgetLabel").textContent = `${Math.round(share * 100)}%`;
+  const calls = Math.max(1, Math.round(share * v.rows));
+  const body = document.querySelector("#table tbody");
+  const rows = ORDER.map(key => {
+    const curve = v.curves[key];
+    let point = curve[curve.length - 1];
+    for (const p of curve) { if (p.calls >= calls) { point = p; break; } }
+    return { key, point, summary: v.summary[key] };
+  });
+  const bestCaptured = Math.max(...rows.map(r => r.point.captured));
+  body.innerHTML = rows.map(r => `
+    <tr>
+      <td>${NAME[r.key]}</td>
+      <td class="num ${r.point.captured === bestCaptured ? "best" : ""}">${(r.point.captured * 100).toFixed(1)}%</td>
+      <td class="num">${r.point.per_1000.toFixed(0)}</td>
+      <td class="num">${(r.summary.calls_to_capture_50pct * 100).toFixed(0)}%</td>
+      <td class="num">${r.summary.roc_auc.toFixed(3)}</td>
+    </tr>`).join("");
+  drawChart();
+}
+
+function buildTabs() {
+  const tabs = document.getElementById("tabs");
+  tabs.innerHTML = Object.keys(data.views).map(key =>
+    `<button role="tab" data-view="${key}" aria-selected="${key === view}">${VIEW_LABEL[key] || key}</button>`).join("");
+  tabs.querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
+    view = button.dataset.view;
+    tabs.querySelectorAll("button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === view)));
+    update();
+  }));
+}
+
+function buildLegend() {
+  document.getElementById("legend").innerHTML = ORDER.map(key =>
+    `<span><i style="background:${COLOR[key]}"></i>${NAME[key]}</span>`).join("");
+}
+
+fetch("data.json").then(r => r.json()).then(json => {
+  data = json;
+  buildTabs(); buildLegend();
+  document.getElementById("budget").addEventListener("input", update);
+  update();
+});
+</script>
+</body>
+</html>
