@@ -1,5 +1,7 @@
 # Who to call next
 
+**Built by Fahmy Waleed** · [LinkedIn](https://www.linkedin.com/in/fahmy-waleed/) · [GitHub](https://github.com/Fahm12)
+
 A call centre has 500 calls today and a list of thousands of clients. This ranks the list so that the 500 calls land on the people most likely to say yes, and measures what the ranking is worth against the two things a team would otherwise do: call in whatever order the list already has, and call the people who said yes last time.
 
 The data is real: **41,188 phone contacts** from a Portuguese bank between May 2008 and November 2010, published by the UCI Machine Learning Repository as [Bank Marketing](https://archive.ics.uci.edu/dataset/222/bank+marketing). 11.3% of the contacts ended in a term deposit.
